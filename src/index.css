@@ -1,0 +1,169 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+  Theme: Dima's first tweakcn theme ("v8 orange"), pasted from tweakcn.
+  Using the original tweakcn values (Dima's choice, 17 Nov 2026).
+  Three light-mode values have low contrast; a more readable option is kept in a comment next to each:
+    - primary-foreground: white text on orange buttons (~2.7:1).
+    - muted-foreground: grey text for dates and amounts (~3.6:1).
+    - accent-foreground: orange-red text on peach labels (~2.7:1).
+*/
+
+@theme inline {
+    --font-heading: var(--font-sans);
+    --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', sans-serif;
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar: var(--sidebar);
+    --color-chart-5: var(--chart-5);
+    --color-chart-4: var(--chart-4);
+    --color-chart-3: var(--chart-3);
+    --color-chart-2: var(--chart-2);
+    --color-chart-1: var(--chart-1);
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    --radius-sm: calc(var(--radius) - 4px);
+    --radius-md: calc(var(--radius) - 2px);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) + 4px);
+    --radius-2xl: calc(var(--radius) + 8px);
+    --radius-3xl: calc(var(--radius) + 12px);
+    --radius-4xl: calc(var(--radius) + 16px);
+    --shadow-2xs: var(--shadow-2xs);
+    --shadow-xs: var(--shadow-xs);
+    --shadow-sm: var(--shadow-sm);
+    --shadow: var(--shadow);
+    --shadow-md: var(--shadow-md);
+    --shadow-lg: var(--shadow-lg);
+    --shadow-xl: var(--shadow-xl);
+    --shadow-2xl: var(--shadow-2xl);
+}
+
+:root {
+    --background: oklch(1.0000 0 0);
+    --foreground: oklch(0.2316 0.0038 286.0989);
+    --card: oklch(0.9886 0.0026 286.3515);
+    --card-foreground: oklch(0.2316 0.0038 286.0989);
+    --popover: oklch(1.0000 0 0);
+    --popover-foreground: oklch(0.2316 0.0038 286.0989);
+    --primary: oklch(0.6958 0.2043 43.4910);
+    --primary-foreground: oklch(1.0000 0 0); /* original; readable option: oklch(0.2316 0.0038 286.0989) */
+    --secondary: oklch(0.6677 0.2235 36.9862);
+    --secondary-foreground: oklch(1.0000 0 0);
+    --muted: oklch(0.9707 0.0027 286.3504);
+    --muted-foreground: oklch(0.6217 0.0074 286.1818); /* original; readable option: oklch(0.5300 0.0074 286.1818) */
+    --accent: oklch(0.9271 0.0436 54.8861);
+    --accent-foreground: oklch(0.6463 0.2409 32.6151); /* original; readable option: oklch(0.5000 0.1900 32.6151) */
+    --destructive: oklch(0.6542 0.2321 28.6592);
+    --border: oklch(0.8652 0.0068 286.2561);
+    --input: oklch(0.8652 0.0068 286.2561);
+    --ring: oklch(0.7022 0.2004 45.0960);
+    --chart-1: oklch(0.7022 0.2004 45.0960);
+    --chart-2: oklch(0.7652 0.1752 62.5738);
+    --chart-3: oklch(0.8652 0.1768 90.3816);
+    --chart-4: oklch(0.6542 0.2321 28.6592);
+    --chart-5: oklch(0.6217 0.0074 286.1818);
+    --radius: 0.75rem;
+    --sidebar: oklch(0.9707 0.0027 286.3504);
+    --sidebar-foreground: oklch(0.2316 0.0038 286.0989);
+    --sidebar-primary: oklch(0.7022 0.2004 45.0960);
+    --sidebar-primary-foreground: oklch(1.0000 0 0);
+    --sidebar-accent: oklch(0.9324 0.0067 286.2691);
+    --sidebar-accent-foreground: oklch(0.2316 0.0038 286.0989);
+    --sidebar-border: oklch(0.8652 0.0068 286.2561);
+    --sidebar-ring: oklch(0.7022 0.2004 45.0960);
+    --shadow-2xs: 0px 4px 20px 0px hsl(0 0% 0% / 0.03);
+    --shadow-xs: 0px 4px 20px 0px hsl(0 0% 0% / 0.03);
+    --shadow-sm: 0px 4px 20px 0px hsl(0 0% 0% / 0.05), 0px 1px 2px -1px hsl(0 0% 0% / 0.05);
+    --shadow: 0px 4px 20px 0px hsl(0 0% 0% / 0.05), 0px 1px 2px -1px hsl(0 0% 0% / 0.05);
+    --shadow-md: 0px 4px 20px 0px hsl(0 0% 0% / 0.05), 0px 2px 4px -1px hsl(0 0% 0% / 0.05);
+    --shadow-lg: 0px 4px 20px 0px hsl(0 0% 0% / 0.05), 0px 4px 6px -1px hsl(0 0% 0% / 0.05);
+    --shadow-xl: 0px 4px 20px 0px hsl(0 0% 0% / 0.05), 0px 8px 10px -1px hsl(0 0% 0% / 0.05);
+    --shadow-2xl: 0px 4px 20px 0px hsl(0 0% 0% / 0.13);
+    --tracking-normal: -0.022em;
+}
+
+.dark {
+    --background: oklch(0 0 0);
+    --foreground: oklch(0.9707 0.0027 286.3504);
+    --card: oklch(0.2006 0.0020 286.2209);
+    --card-foreground: oklch(0.9707 0.0027 286.3504);
+    --popover: oklch(0.2006 0.0020 286.2209);
+    --popover-foreground: oklch(0.9707 0.0027 286.3504);
+    --primary: oklch(0.7286 0.1823 48.7057);
+    --primary-foreground: oklch(0 0 0);
+    --secondary: oklch(0.7874 0.1604 64.6965);
+    --secondary-foreground: oklch(0 0 0);
+    --muted: oklch(0.2316 0.0038 286.0989);
+    --muted-foreground: oklch(0.6217 0.0074 286.1818);
+    --accent: oklch(0.2384 0.0348 51.8066);
+    --accent-foreground: oklch(0.7286 0.1823 48.7057);
+    --destructive: oklch(0.6633 0.2236 28.2919);
+    --border: oklch(0.3171 0 0);
+    --input: oklch(0.3171 0 0);
+    --ring: oklch(0.7286 0.1823 48.7057);
+    --chart-1: oklch(0.7286 0.1823 48.7057);
+    --chart-2: oklch(0.7874 0.1604 64.6965);
+    --chart-3: oklch(0.8849 0.1805 94.7843);
+    --chart-4: oklch(0.6633 0.2236 28.2919);
+    --chart-5: oklch(0.6217 0.0074 286.1818);
+    --sidebar: oklch(0.2006 0.0020 286.2209);
+    --sidebar-foreground: oklch(0.9707 0.0027 286.3504);
+    --sidebar-primary: oklch(0.7286 0.1823 48.7057);
+    --sidebar-primary-foreground: oklch(0 0 0);
+    --sidebar-accent: oklch(0.2939 0.0036 286.1773);
+    --sidebar-accent-foreground: oklch(0.9707 0.0027 286.3504);
+    --sidebar-border: oklch(0.3171 0 0);
+    --sidebar-ring: oklch(0.7286 0.1823 48.7057);
+    --shadow-2xs: 0px 10px 30px 0px hsl(0 0% 0% / 0.20);
+    --shadow-xs: 0px 10px 30px 0px hsl(0 0% 0% / 0.20);
+    --shadow-sm: 0px 10px 30px 0px hsl(0 0% 0% / 0.40), 0px 1px 2px -1px hsl(0 0% 0% / 0.40);
+    --shadow: 0px 10px 30px 0px hsl(0 0% 0% / 0.40), 0px 1px 2px -1px hsl(0 0% 0% / 0.40);
+    --shadow-md: 0px 10px 30px 0px hsl(0 0% 0% / 0.40), 0px 2px 4px -1px hsl(0 0% 0% / 0.40);
+    --shadow-lg: 0px 10px 30px 0px hsl(0 0% 0% / 0.40), 0px 4px 6px -1px hsl(0 0% 0% / 0.40);
+    --shadow-xl: 0px 10px 30px 0px hsl(0 0% 0% / 0.40), 0px 8px 10px -1px hsl(0 0% 0% / 0.40);
+    --shadow-2xl: 0px 10px 30px 0px hsl(0 0% 0% / 1.00);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+    letter-spacing: var(--tracking-normal);
+  }
+  html {
+    @apply font-sans;
+  }
+}
+
+/* Leftover rows: striped background, the dish itself is faded (see MealCard). */
+.leftover-stripes {
+  background: repeating-linear-gradient(135deg, var(--muted) 0 6px, var(--card) 6px 12px);
+}
