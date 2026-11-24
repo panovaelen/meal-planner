@@ -6,8 +6,8 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { useShopping } from '@/api'
 import { cn } from '@/lib/utils'
 
-export function useShoppingList(start?: string) {
-  const shopping = useShopping(start)
+export function useShoppingList(start?: string, exclude: number[] = []) {
+  const shopping = useShopping(start, exclude)
   const [off, setOff] = useState<Set<string>>(() => new Set())
   const toggle = (key: string) =>
     setOff((prev) => {
@@ -39,7 +39,8 @@ export function ShoppingList({ list }: { list: ListState }) {
     setTimeout(() => setCopied(false), 2000)
   }
 
-  if (list.loading) return <p className="text-sm text-muted-foreground">Loading the shopping list…</p>
+  // Keep showing the previous list while an update loads, so it doesn't flicker on each toggle.
+  if (list.loading && !list.data) return <p className="text-sm text-muted-foreground">Loading the shopping list…</p>
   if (list.error) return <p className="text-sm text-destructive">{list.error}</p>
   if (!list.groups.length) return <p className="text-sm text-muted-foreground">No recipes planned this week yet.</p>
 
@@ -54,7 +55,7 @@ export function ShoppingList({ list }: { list: ListState }) {
             return (
               <label key={key} className="flex min-h-10 cursor-pointer items-center gap-3">
                 <Checkbox checked={on} onCheckedChange={() => list.toggle(key)} />
-                <span className={cn('flex-1 text-[15px]', !on && 'text-muted-foreground line-through')}>
+                <span className={cn('flex-1 text-sm', !on && 'text-muted-foreground line-through')}>
                   {item.name}
                 </span>
                 <span className="text-sm whitespace-nowrap text-muted-foreground">{item.qty}</span>
@@ -63,7 +64,7 @@ export function ShoppingList({ list }: { list: ListState }) {
           })}
         </section>
       ))}
-      <Button size="lg" className="h-11 text-[15px]" onClick={copy}>
+      <Button size="lg" className="h-10" onClick={copy}>
         {copied ? <Check /> : <Copy />}
         {copied ? `Copied ${list.lines.length} items` : `Copy ${list.lines.length} items for Keep`}
       </Button>

@@ -1,7 +1,15 @@
 import { useEffect, useState } from 'react'
 
 // Mirrors the types in server/mealie.ts
-export type WeekMeal = { slot: string; name: string; recipeSlug?: string; photo?: string; side?: string }
+export type WeekMeal = {
+  entryId: number
+  slot: string
+  name: string
+  isRecipe: boolean
+  recipeSlug?: string
+  photo?: string
+  side?: string
+}
 export type WeekDay = { date: string; day: string; label?: string; meals: WeekMeal[] }
 export type WeekResponse = { start: string; end: string; label: string; days: WeekDay[] }
 export type ShoppingItem = { name: string; qty: string }
@@ -62,8 +70,40 @@ function useApi<T>(url: string): State<T> {
 }
 
 export const useWeek = (start?: string) => useApi<WeekResponse>(`/api/week${start ? `?start=${start}` : ''}`)
-export const useShopping = (start?: string) =>
-  useApi<ShoppingResponse>(`/api/shopping${start ? `?start=${start}` : ''}`)
+export function useShopping(start?: string, exclude: number[] = []) {
+  const qs = new URLSearchParams()
+  if (start) qs.set('start', start)
+  if (exclude.length) qs.set('exclude', [...exclude].sort((a, b) => a - b).join(','))
+  const q = qs.toString()
+  return useApi<ShoppingResponse>(`/api/shopping${q ? `?${q}` : ''}`)
+}
+
+/**
+ * Meals switched off for the shopping list (e.g. already in the freezer), by Mealie plan entry id.
+ * Saved in this browser only for now; later this moves into Mealie so all devices share it.
+ */
+export function useExcludedMeals() {
+  const KEY = 'mp-excluded-meals'
+  const [ids, setIds] = useState<number[]>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(KEY) ?? '[]')
+      return Array.isArray(raw) ? raw.filter((n) => typeof n === 'number') : []
+    } catch {
+      return []
+    }
+  })
+  const toggle = (id: number) =>
+    setIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+      try {
+        localStorage.setItem(KEY, JSON.stringify(next))
+      } catch {
+        // storage blocked: keep the choice for this visit only
+      }
+      return next
+    })
+  return { ids, has: (id: number) => ids.includes(id), toggle }
+}
 
 /** Today's date in the browser's own time zone, as YYYY-MM-DD. */
 export function today() {

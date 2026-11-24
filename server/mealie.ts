@@ -7,8 +7,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 // ---------- Types shared with the frontend (src/api.ts mirrors these) ----------
 
 export type WeekMeal = {
+  entryId: number // Mealie meal plan entry id
   slot: string // Breakfast, Lunch, Dinner, Side, ...
   name: string
+  isRecipe: boolean // false for a text note entry
   recipeSlug?: string
   photo?: string // URL served by this server, e.g. /api/image/<recipeId>
   side?: string
@@ -34,6 +36,7 @@ type MealieIngredient = {
 }
 type MealieRecipe = { id: string; slug: string; name: string; image?: string | null }
 type MealiePlanEntry = {
+  id: number
   date: string
   entryType: string
   title?: string | null
@@ -104,7 +107,7 @@ function validStart(start: string | null) {
 function rangeLabel(a: Date, b: Date) {
   const da = `${DAY_NAMES[a.getUTCDay()]} ${a.getUTCDate()}`
   const db = `${DAY_NAMES[b.getUTCDay()]} ${b.getUTCDate()} ${MONTHS[b.getUTCMonth()]}`
-  return a.getUTCMonth() === b.getUTCMonth() ? `${da} to ${db}` : `${da} ${MONTHS[a.getUTCMonth()]} to ${db}`
+  return a.getUTCMonth() === b.getUTCMonth() ? `${da} – ${db}` : `${da} ${MONTHS[a.getUTCMonth()]} – ${db}`
 }
 
 async function planEntries(start: Date, end: Date) {
@@ -116,6 +119,12 @@ async function planEntries(start: Date, end: Date) {
 // ---------- Week ----------
 
 const SLOT_ORDER = ['breakfast', 'lunch', 'dinner', 'side', 'snack', 'dessert', 'drink']
+
+/** Which meal a side entry belongs to, from a "for: lunch" style note. Defaults to dinner. */
+export function sideTarget(e: { title?: string | null; text?: string | null }) {
+  const m = /\bfor:\s*(breakfast|lunch|dinner)\b/i.exec(`${e.text ?? ''} ${e.title ?? ''}`)
+  return (m?.[1] ?? 'dinner').toLowerCase()
+}
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 export async function getWeek(startParam: string | null): Promise<WeekResponse> {
@@ -135,17 +144,30 @@ export async function getWeek(startParam: string | null): Promise<WeekResponse> 
     const toMeal = (e: MealiePlanEntry): WeekMeal => {
       const r = e.recipe
       if (r) {
-        return { slot: cap(e.entryType), name: r.name.trim(), recipeSlug: r.slug, photo: r.image ? `/api/image/${r.id}` : undefined }
+        return {
+          entryId: e.id,
+          slot: cap(e.entryType),
+          name: r.name.trim(),
+          isRecipe: true,
+          recipeSlug: r.slug,
+          photo: r.image ? `/api/image/${r.id}` : undefined,
+        }
       }
-      return { slot: cap(e.entryType), name: (e.title || e.text || 'Note').trim() }
+      return { entryId: e.id, slot: cap(e.entryType), name: (e.title || e.text || 'Note').trim(), isRecipe: false }
     }
 
-    const sides = todays.filter((e) => e.entryType === 'side').map(toMeal)
+    // Mealie does not link a side to a meal, so the side entry's note says which one: "for: lunch".
+    // Sides without such a note belong to dinner (what manual planning in Mealie usually means).
     const others = todays.filter((e) => e.entryType !== 'side').map(toMeal)
-    const dinner = others.find((m) => m.slot === 'Dinner')
-    // A side is shown as a chip on that day's dinner. Without a dinner it gets its own card.
-    if (dinner && sides.length) dinner.side = sides.map((s) => s.name).join(', ')
-    const meals = dinner || !sides.length ? others : [...others, ...sides]
+    const unplaced: WeekMeal[] = []
+    for (const e of todays.filter((x) => x.entryType === 'side')) {
+      const side = toMeal(e)
+      const target = sideTarget(e)
+      const meal = others.find((m) => m.slot.toLowerCase() === target)
+      if (meal) meal.side = meal.side ? `${meal.side}, ${side.name}` : side.name
+      else unplaced.push(side) // no matching meal that day: show the side as its own card
+    }
+    const meals = [...others, ...unplaced]
 
     days.push({ date: key, day: dayName, label: DAY_LABELS[dayName], meals })
   }
@@ -158,10 +180,12 @@ function trimNum(n: number) {
   return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100)
 }
 
-export async function getShopping(startParam: string | null): Promise<ShoppingResponse> {
+export async function getShopping(startParam: string | null, excludeParam: string | null = null): Promise<ShoppingResponse> {
   const start = validStart(startParam)
   const end = addDays(start, 6)
-  const entries = await planEntries(start, end)
+  // Meals the user switched off (e.g. already in the freezer): their ingredients are left out.
+  const excluded = new Set((excludeParam ?? '').split(',').map(Number).filter(Number.isFinite))
+  const entries = (await planEntries(start, end)).filter((e) => !excluded.has(e.id))
 
   // Each recipe once per planned entry (a dish planned twice is bought twice).
   const slugs = entries.map((e) => e.recipe?.slug).filter((s): s is string => !!s)
@@ -251,7 +275,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
   try {
     if (req.method !== 'GET') throw new HttpError(405, 'Read-only for now')
     if (u.pathname === '/api/week') sendJson(res, 200, await getWeek(u.searchParams.get('start')))
-    else if (u.pathname === '/api/shopping') sendJson(res, 200, await getShopping(u.searchParams.get('start')))
+    else if (u.pathname === '/api/shopping')
+      sendJson(res, 200, await getShopping(u.searchParams.get('start'), u.searchParams.get('exclude')))
     else if (u.pathname.startsWith('/api/image/')) await pipeImage(u.pathname.slice('/api/image/'.length), res)
     else throw new HttpError(404, 'Not found')
   } catch (err) {
