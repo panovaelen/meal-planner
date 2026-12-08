@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 
 // Mirrors the types in server/mealie.ts
 export type WeekMeal = {
@@ -9,9 +9,28 @@ export type WeekMeal = {
   recipeSlug?: string
   photo?: string
   side?: string
+  leftover?: boolean
+  role?: 'batch' | 'freezer' // "Batch cook" / "Freezer" label
 }
 export type WeekDay = { date: string; day: string; label?: string; meals: WeekMeal[] }
 export type WeekResponse = { start: string; end: string; label: string; days: WeekDay[] }
+export type DaysResponse = { start: string; end: string; days: WeekDay[] }
+// Plan week and swap (mirror server/plan.ts)
+export type MealSlot = 'breakfast' | 'lunch' | 'dinner'
+export type PlanMeal = {
+  slot: MealSlot
+  name: string
+  recipeId?: string
+  leftoverOf?: string
+  photo?: string
+  side?: { recipeId: string; name: string }
+  role?: 'batch' | 'freezer'
+}
+export type PlanDay = { date: string; meals: PlanMeal[] }
+export type PlanPreview = { start: string; end: string; days: PlanDay[]; replaces: number }
+export type RecipeOption = { recipeId: string; name: string; photo?: string; kind?: string; fits?: boolean }
+export type SwapOptions = { options: RecipeOption[]; current: string | null; cookDayOf: number }
+export const slotKey = (slot: string) => slot.toLowerCase() as MealSlot
 export type ShoppingItem = { name: string; qty: string }
 export type ShoppingGroup = { name: string; items: ShoppingItem[] }
 export type ShoppingResponse = { start: string; end: string; groups: ShoppingGroup[] }
@@ -35,10 +54,15 @@ function reloadForLogin() {
   return true
 }
 
-async function apiFetch<T>(url: string): Promise<T> {
+/** POST JSON to the app's server (Plan week, swap, clear, side). */
+export function apiPost<T>(url: string, body: unknown) {
+  return apiFetch<T>(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+}
+
+export async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   let res: Response
   try {
-    res = await fetch(url, { redirect: 'manual', credentials: 'same-origin' })
+    res = await fetch(url, { redirect: 'manual', credentials: 'same-origin', ...init })
   } catch (err) {
     if (err instanceof TypeError && reloadForLogin()) return new Promise<T>(() => {})
     throw new Error('Cannot reach the server. Check your connection.')
@@ -69,10 +93,39 @@ function useApi<T>(url: string): State<T> {
   return state
 }
 
+// After a change is saved to Mealie, bumping this version makes every view load its data again.
+let dataVersion = 0
+const versionListeners = new Set<() => void>()
+export function refreshData() {
+  dataVersion++
+  versionListeners.forEach((l) => l())
+}
+function useDataVersion() {
+  return useSyncExternalStore(
+    (cb) => {
+      versionListeners.add(cb)
+      return () => versionListeners.delete(cb)
+    },
+    () => dataVersion,
+  )
+}
+
 export const useWeek = (start?: string) => useApi<WeekResponse>(`/api/week${start ? `?start=${start}` : ''}`)
-export function useShopping(start?: string, exclude: number[] = []) {
+/** A run of days from an exact start date (the app loads two weeks from a Monday). */
+export function useDays(start: string, days: number) {
+  const v = useDataVersion()
+  return useApi<DaysResponse>(`/api/days?start=${start}&days=${days}&v=${v}`)
+}
+/** Saved plans (from their "Plan · …" notes in Mealie) that touch these days. */
+export function usePlans(from: string, to: string) {
+  const v = useDataVersion()
+  return useApi<{ plans: { start: string; end: string }[] }>(`/api/plans?from=${from}&to=${to}&v=${v}`)
+}
+export function useShopping(start?: string, exclude: number[] = [], end?: string) {
   const qs = new URLSearchParams()
+  qs.set('v', String(useDataVersion()))
   if (start) qs.set('start', start)
+  if (end) qs.set('end', end)
   if (exclude.length) qs.set('exclude', [...exclude].sort((a, b) => a - b).join(','))
   const q = qs.toString()
   return useApi<ShoppingResponse>(`/api/shopping${q ? `?${q}` : ''}`)
@@ -112,7 +165,38 @@ export function today() {
 }
 
 export function shiftWeek(start: string, weeks: number) {
-  const [y, m, d] = start.split('-').map(Number)
-  const t = new Date(Date.UTC(y, m - 1, d + weeks * 7))
+  return addDays(start, weeks * 7)
+}
+
+// ---------- Plain YYYY-MM-DD date helpers (no time zones) ----------
+
+const toUtc = (s: string) => {
+  const [y, m, d] = s.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d))
+}
+export function addDays(date: string, n: number) {
+  const t = toUtc(date)
+  t.setUTCDate(t.getUTCDate() + n)
   return t.toISOString().slice(0, 10)
+}
+/** 0 = Sunday ... 6 = Saturday */
+export const weekday = (date: string) => toUtc(date).getUTCDay()
+/** The Monday on or before the date. */
+export const mondayOf = (date: string) => addDays(date, -((weekday(date) + 6) % 7))
+/** The Thursday on or after the date (the plan week and the shop start on Thursday). */
+export const thursdayFrom = (date: string) => addDays(date, (4 - weekday(date) + 7) % 7)
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+export const FULL_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+export const dayNum = (date: string) => toUtc(date).getUTCDate()
+export const monthName = (date: string) => MONTHS[toUtc(date).getUTCMonth()]
+export const shortDay = (date: string) => DAYS[weekday(date)]
+/** "23 Nov" */
+export const dayMonth = (date: string) => `${dayNum(date)} ${monthName(date)}`
+/** "Mon 23 – Sun 29 Nov", or "Mon 30 Nov – Sun 6 Dec" across months; withDay=false drops the weekday. */
+export function rangeText(a: string, b: string, withDay = true) {
+  const da = `${withDay ? shortDay(a) + ' ' : ''}${dayNum(a)}`
+  const db = `${withDay ? shortDay(b) + ' ' : ''}${dayMonth(b)}`
+  return monthName(a) === monthName(b) ? `${da} – ${db}` : `${da} ${monthName(a)} – ${db}`
 }

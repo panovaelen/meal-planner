@@ -6,8 +6,8 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { useShopping } from '@/api'
 import { cn } from '@/lib/utils'
 
-export function useShoppingList(start?: string, exclude: number[] = []) {
-  const shopping = useShopping(start, exclude)
+export function useShoppingList(start?: string, exclude: number[] = [], end?: string) {
+  const shopping = useShopping(start, exclude, end)
   const [off, setOff] = useState<Set<string>>(() => new Set())
   const toggle = (key: string) =>
     setOff((prev) => {

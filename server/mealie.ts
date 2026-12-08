@@ -4,6 +4,22 @@
 //   MEALIE_API_TOKEN  a Mealie API token for this app
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
+import {
+  alternativeMeal,
+  getPlans,
+  isPlanMarker,
+  roleFor,
+  applySwap,
+  changeSide,
+  clearSlot,
+  planOptions,
+  previewPlan,
+  readJson,
+  savePlan,
+  sideOptions,
+  swapOptions,
+} from './plan.ts'
+
 // ---------- Types shared with the frontend (src/api.ts mirrors these) ----------
 
 export type WeekMeal = {
@@ -14,9 +30,12 @@ export type WeekMeal = {
   recipeSlug?: string
   photo?: string // URL served by this server, e.g. /api/image/<recipeId>
   side?: string
+  leftover?: boolean // a "Leftovers: <dish>" note; name is the dish, photo the dish's photo
+  role?: 'batch' | 'freezer' // label on the first day of a batch dish (see roleFor in plan.ts)
 }
 export type WeekDay = { date: string; day: string; label?: string; meals: WeekMeal[] }
 export type WeekResponse = { start: string; end: string; label: string; days: WeekDay[] }
+export type DaysResponse = { start: string; end: string; days: WeekDay[] }
 export type ShoppingItem = { name: string; qty: string }
 export type ShoppingGroup = { name: string; items: ShoppingItem[] }
 export type ShoppingResponse = { start: string; end: string; groups: ShoppingGroup[] }
@@ -34,8 +53,15 @@ type MealieIngredient = {
   originalText?: string | null
   title?: string | null
 }
-type MealieRecipe = { id: string; slug: string; name: string; image?: string | null }
-type MealiePlanEntry = {
+export type MealieRecipe = {
+  id: string
+  slug: string
+  name: string
+  image?: string | null
+  recipeCategory?: { name: string }[] | null
+  tags?: { name: string }[] | null
+}
+export type MealiePlanEntry = {
   id: number
   date: string
   entryType: string
@@ -45,7 +71,7 @@ type MealiePlanEntry = {
   recipe?: MealieRecipe | null
 }
 
-function config() {
+export function config() {
   const url = (process.env.MEALIE_URL ?? '').replace(/\/+$/, '')
   const token = process.env.MEALIE_API_TOKEN ?? ''
   if (!url || !token) {
@@ -54,7 +80,7 @@ function config() {
   return { url, token }
 }
 
-class HttpError extends Error {
+export class HttpError extends Error {
   status: number
   constructor(status: number, message: string) {
     super(message)
@@ -62,7 +88,7 @@ class HttpError extends Error {
   }
 }
 
-async function mealie<T>(path: string): Promise<T> {
+export async function mealie<T>(path: string): Promise<T> {
   const { url, token } = config()
   const res = await fetch(`${url}/api${path}`, {
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
@@ -78,20 +104,36 @@ async function mealie<T>(path: string): Promise<T> {
   return (await res.json()) as T
 }
 
+/** Write to Mealie (POST, PUT, DELETE). Used by Plan week, swap, clear and side changes. */
+export async function mealieSend<T = unknown>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T | null> {
+  const { url, token } = config()
+  const res = await fetch(`${url}/api${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (res.status === 401 || res.status === 403) {
+    throw new HttpError(502, `Mealie refused the change (HTTP ${res.status}). Check that MEALIE_API_TOKEN may edit meal plans.`)
+  }
+  if (!res.ok) throw new HttpError(502, `Mealie returned HTTP ${res.status} for ${method} ${path}`)
+  const text = await res.text()
+  return text ? (JSON.parse(text) as T) : null
+}
+
 // ---------- Dates (plain YYYY-MM-DD, no time zones) ----------
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const DAY_LABELS: Record<string, string> = { Thu: 'Shop', Fri: 'Cook', Sun: 'Big cook' }
 
-function parseDate(s: string) {
+export function parseDate(s: string) {
   const [y, m, d] = s.split('-').map(Number)
   return new Date(Date.UTC(y, m - 1, d))
 }
-function fmt(d: Date) {
+export function fmt(d: Date) {
   return d.toISOString().slice(0, 10)
 }
-function addDays(d: Date, n: number) {
+export function addDays(d: Date, n: number) {
   return new Date(d.getTime() + n * 86400000)
 }
 /** The plan week runs Thursday to Wednesday. Returns the Thursday on or before the given date. */
@@ -104,13 +146,13 @@ function validStart(start: string | null) {
   const now = new Date()
   return weekStart(new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())))
 }
-function rangeLabel(a: Date, b: Date) {
+export function rangeLabel(a: Date, b: Date) {
   const da = `${DAY_NAMES[a.getUTCDay()]} ${a.getUTCDate()}`
   const db = `${DAY_NAMES[b.getUTCDay()]} ${b.getUTCDate()} ${MONTHS[b.getUTCMonth()]}`
   return a.getUTCMonth() === b.getUTCMonth() ? `${da} – ${db}` : `${da} ${MONTHS[a.getUTCMonth()]} – ${db}`
 }
 
-async function planEntries(start: Date, end: Date) {
+export async function planEntries(start: Date, end: Date) {
   const qs = new URLSearchParams({ start_date: fmt(start), end_date: fmt(end), page: '1', perPage: '-1' })
   const data = await mealie<{ items: MealiePlanEntry[] }>(`/households/mealplans?${qs}`)
   return data.items ?? []
@@ -127,13 +169,49 @@ export function sideTarget(e: { title?: string | null; text?: string | null }) {
 }
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
+// Recipe names to photos, so a "Leftovers: Bolognese" note can show the Bolognese photo.
+// Cached for 5 minutes; a failure only means leftovers show without a photo.
+export const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase()
+let recipeCache: { at: number; items: MealieRecipe[]; byName: Map<string, MealieRecipe> } | undefined
+/** All recipes with their categories and tags (cached 5 minutes). Throws if Mealie can't be reached. */
+export async function allRecipes() {
+  if (recipeCache && Date.now() - recipeCache.at < 5 * 60_000) return recipeCache
+  const data = await mealie<{ items: MealieRecipe[] }>('/recipes?page=1&perPage=-1')
+  const items = data.items ?? []
+  recipeCache = { at: Date.now(), items, byName: new Map(items.map((r) => [norm(r.name), r])) }
+  return recipeCache
+}
+async function recipesByName() {
+  try {
+    return (await allRecipes()).byName
+  } catch {
+    return recipeCache?.byName ?? new Map<string, MealieRecipe>()
+  }
+}
+
 export async function getWeek(startParam: string | null): Promise<WeekResponse> {
   const start = validStart(startParam)
   const end = addDays(start, 6)
-  const entries = await planEntries(start, end)
+  const days = await buildDays(start, 7)
+  return { start: fmt(start), end: fmt(end), label: rangeLabel(start, end), days }
+}
+
+/** Any run of days, starting exactly on the given date (the app asks for 3 weeks from a Monday). */
+export async function getDays(startParam: string | null, countParam: string | null): Promise<DaysResponse> {
+  if (!startParam || !/^\d{4}-\d{2}-\d{2}$/.test(startParam)) throw new HttpError(400, 'start must be YYYY-MM-DD')
+  const count = Math.min(42, Math.max(1, Number(countParam) || 21))
+  const start = parseDate(startParam)
+  const days = await buildDays(start, count)
+  return { start: fmt(start), end: fmt(addDays(start, count - 1)), days }
+}
+
+async function buildDays(start: Date, count: number): Promise<WeekDay[]> {
+  const end = addDays(start, count - 1)
+  const [all, byName] = await Promise.all([planEntries(start, end), recipesByName()])
+  const entries = all.filter((e) => !isPlanMarker(e))
 
   const days: WeekDay[] = []
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < count; i++) {
     const date = addDays(start, i)
     const key = fmt(date)
     const dayName = DAY_NAMES[date.getUTCDay()]
@@ -144,6 +222,9 @@ export async function getWeek(startParam: string | null): Promise<WeekResponse> 
     const toMeal = (e: MealiePlanEntry): WeekMeal => {
       const r = e.recipe
       if (r) {
+        // "Batch cook" / "Freezer" label: the template's role for this day and meal, if the dish is a batch cook dish.
+        const tags = byName.get(norm(r.name))?.tags ?? r.tags ?? []
+        const isBatch = tags.some((t) => norm(t.name) === 'batch cook')
         return {
           entryId: e.id,
           slot: cap(e.entryType),
@@ -151,9 +232,24 @@ export async function getWeek(startParam: string | null): Promise<WeekResponse> 
           isRecipe: true,
           recipeSlug: r.slug,
           photo: r.image ? `/api/image/${r.id}` : undefined,
+          role: isBatch ? roleFor(date, e.entryType) : undefined,
         }
       }
-      return { entryId: e.id, slot: cap(e.entryType), name: (e.title || e.text || 'Note').trim(), isRecipe: false }
+      const text = (e.title || e.text || 'Note').trim()
+      const left = /^leftovers?:\s*(.+)$/i.exec(text)
+      if (left) {
+        const dish = left[1].trim()
+        const recipe = byName.get(norm(dish))
+        return {
+          entryId: e.id,
+          slot: cap(e.entryType),
+          name: dish,
+          isRecipe: false,
+          leftover: true,
+          photo: recipe?.image ? `/api/image/${recipe.id}` : undefined,
+        }
+      }
+      return { entryId: e.id, slot: cap(e.entryType), name: text, isRecipe: false }
     }
 
     // Mealie does not link a side to a meal, so the side entry's note says which one: "for: lunch".
@@ -171,7 +267,7 @@ export async function getWeek(startParam: string | null): Promise<WeekResponse> 
 
     days.push({ date: key, day: dayName, label: DAY_LABELS[dayName], meals })
   }
-  return { start: fmt(start), end: fmt(end), label: rangeLabel(start, end), days }
+  return days
 }
 
 // ---------- Shopping list ----------
@@ -180,9 +276,17 @@ function trimNum(n: number) {
   return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100)
 }
 
-export async function getShopping(startParam: string | null, excludeParam: string | null = null): Promise<ShoppingResponse> {
-  const start = validStart(startParam)
-  const end = addDays(start, 6)
+export async function getShopping(
+  startParam: string | null,
+  excludeParam: string | null = null,
+  endParam: string | null = null,
+): Promise<ShoppingResponse> {
+  // With an end date: exactly those days (the plan on screen). Without: the Thursday-to-Wednesday week.
+  const exact = !!startParam && !!endParam && /^\d{4}-\d{2}-\d{2}$/.test(startParam) && /^\d{4}-\d{2}-\d{2}$/.test(endParam)
+  const start = exact ? parseDate(startParam!) : validStart(startParam)
+  let end = exact ? parseDate(endParam!) : addDays(start, 6)
+  if (end < start) end = start
+  if (end.getTime() - start.getTime() > 41 * 86400000) end = addDays(start, 41)
   // Meals the user switched off (e.g. already in the freezer): their ingredients are left out.
   const excluded = new Set((excludeParam ?? '').split(',').map(Number).filter(Number.isFinite))
   const entries = (await planEntries(start, end)).filter((e) => !excluded.has(e.id))
@@ -273,10 +377,30 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
   }
   if (!u.pathname.startsWith('/api/')) return false
   try {
-    if (req.method !== 'GET') throw new HttpError(405, 'Read-only for now')
-    if (u.pathname === '/api/week') sendJson(res, 200, await getWeek(u.searchParams.get('start')))
+    const q = (k: string) => u.searchParams.get(k)
+    // Writes to Mealie: Plan week, swap, clear and side changes (server/plan.ts)
+    if (req.method === 'POST') {
+      const body = await readJson(req)
+      if (u.pathname === '/api/plan/save') sendJson(res, 200, await savePlan(body))
+      else if (u.pathname === '/api/swap') sendJson(res, 200, await applySwap(body))
+      else if (u.pathname === '/api/clear') sendJson(res, 200, await clearSlot(body))
+      else if (u.pathname === '/api/side') sendJson(res, 200, await changeSide(body))
+      else throw new HttpError(404, 'Not found')
+      return true
+    }
+    if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed')
+    if (u.pathname === '/api/plan/preview') sendJson(res, 200, await previewPlan(q('start'), q('end')))
+    else if (u.pathname === '/api/plan/alternative')
+      sendJson(res, 200, await alternativeMeal(q('date'), q('slot'), q('avoid'), q('recipe')))
+    else if (u.pathname === '/api/plans') sendJson(res, 200, await getPlans(q('from'), q('to')))
+    else if (u.pathname === '/api/plan/options') sendJson(res, 200, await planOptions(q('date'), q('slot'), q('avoid')))
+    else if (u.pathname === '/api/swap/options') sendJson(res, 200, await swapOptions(q('date'), q('slot')))
+    else if (u.pathname === '/api/side/options') sendJson(res, 200, await sideOptions(q('slot')))
+    else if (u.pathname === '/api/week') sendJson(res, 200, await getWeek(u.searchParams.get('start')))
+    else if (u.pathname === '/api/days')
+      sendJson(res, 200, await getDays(u.searchParams.get('start'), u.searchParams.get('days')))
     else if (u.pathname === '/api/shopping')
-      sendJson(res, 200, await getShopping(u.searchParams.get('start'), u.searchParams.get('exclude')))
+      sendJson(res, 200, await getShopping(u.searchParams.get('start'), u.searchParams.get('exclude'), u.searchParams.get('end')))
     else if (u.pathname.startsWith('/api/image/')) await pipeImage(u.pathname.slice('/api/image/'.length), res)
     else throw new HttpError(404, 'Not found')
   } catch (err) {
