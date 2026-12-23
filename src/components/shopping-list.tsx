@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { ArrowUpDown, Check, ChevronDown, ChevronUp, Copy, Ellipsis, Plus, Share, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Photo } from '@/components/meal-card'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/menu'
@@ -80,10 +81,8 @@ export function useShoppingList(start: string, end: string) {
 type ListState = ReturnType<typeof useShoppingList>
 
 // Phone layout after Lena's reference picture (23 Dec 2026): title with share and "⋯", a panel of dish cards,
-// "N items" with a sort switch, then the list on a white sheet with rounded top corners.
-const WARM = 'bg-[#f7f5f0] dark:bg-background'
-const PANEL = 'bg-[#eeeae2] dark:bg-muted'
-const SERIF = 'font-serif tracking-tight'
+// "N items" with a sort switch, then the list on a sheet with rounded top corners.
+// Fonts, sizes and colours are the app's own (theme tokens in index.css), not the reference's (Lena, 23 Dec 2026).
 type Sort = 'aisle' | 'az'
 
 /** The shopping list. page: the phone's shopping list screen (own title, full width, + button to add dishes). */
@@ -145,15 +144,15 @@ export function ShoppingList({ list, page = false }: { list: ListState; page?: b
 
   const title = page && (
     <div className="flex items-center gap-2 pt-1">
-      <h2 className={cn(SERIF, 'flex-1 text-[30px] leading-tight')}>Shopping list</h2>
+      <h2 className="flex-1 text-[22px] font-bold tracking-tight">Shopping list</h2>
       {!empty && (
         <>
-          <Button variant="ghost" className={cn('size-11 rounded-full p-0', PANEL)} aria-label="Copy the list for Keep" onClick={copy}>
-            {copied ? <Check className="size-5" /> : <Share className="size-5" />}
+          <Button variant="outline" className="size-10 rounded-full p-0" aria-label="Copy the list for Keep" onClick={copy}>
+            {copied ? <Check /> : <Share />}
           </Button>
           <Menu>
-            <MenuTrigger render={<Button variant="ghost" className={cn('size-11 rounded-full p-0', PANEL)} />} aria-label="More">
-              <Ellipsis className="size-5" />
+            <MenuTrigger render={<Button variant="outline" className="size-10 rounded-full p-0" />} aria-label="More">
+              <Ellipsis />
             </MenuTrigger>
             <MenuContent>
               {notAdded.length > 0 && (
@@ -184,7 +183,7 @@ export function ShoppingList({ list, page = false }: { list: ListState; page?: b
   else if (empty)
     // Nothing on the list yet (e.g. right after planning): choose the dishes first.
     body = (
-      <div className={cn(page && '-mx-4 rounded-t-[28px] bg-card px-4 pt-5')}>
+      <div className={cn(page && '-mx-4 rounded-t-[20px] bg-card px-4 pt-5')}>
         <DishPicker dishes={notAdded} empty onAdd={list.picks.add} />
       </div>
     )
@@ -194,24 +193,24 @@ export function ShoppingList({ list, page = false }: { list: ListState; page?: b
         <AddedDishes dishes={list.added} onRemove={list.picks.remove} />
 
         <div className="flex items-center justify-between gap-3">
-          <span className="text-[17px] text-muted-foreground">
+          <span className="text-sm text-muted-foreground">
             {left} {left === 1 ? 'item' : 'items'}
           </span>
           <Button
             variant="outline"
-            className="h-10 gap-2 rounded-full bg-transparent px-4 text-[15px] font-normal"
+            className="h-9 gap-1.5 rounded-full px-3.5"
             onClick={() => setSort(sort === 'aisle' ? 'az' : 'aisle')}
             aria-label={sort === 'aisle' ? 'Sorted by aisle. Sort A to Z' : 'Sorted A to Z. Sort by aisle'}
           >
-            <ArrowUpDown className="size-4" />
+            <ArrowUpDown />
             {sort === 'aisle' ? 'Aisle' : 'A–Z'}
           </Button>
         </div>
 
-        <div className={cn('flex flex-col bg-card', page ? '-mx-4 min-h-[40svh] rounded-t-[28px] pt-3 pb-4' : 'rounded-2xl border')}>
+        <div className={cn('flex flex-col bg-card', page ? '-mx-4 min-h-[40svh] rounded-t-[20px] pt-3 pb-4' : 'rounded-xl border')}>
           {sections.map((section) => (
             <section key={section.name || 'all'} className="flex flex-col">
-              {section.name && <h3 className={cn(SERIF, 'border-b px-4 pt-4 pb-2.5 text-[19px]')}>{section.name}</h3>}
+              {section.name && <h3 className="border-b px-4 pt-4 pb-2 text-sm font-semibold">{section.name}</h3>}
               {section.rows.map((r) => (
                 <ItemRow key={r.key} row={r} done={crossing.has(r.key)} leaving={leaving.has(r.key)} onTick={() => tick(r.key)} />
               ))}
@@ -257,7 +256,7 @@ export function ShoppingList({ list, page = false }: { list: ListState; page?: b
     )
 
   return (
-    <div className={cn('flex flex-col gap-5', page && cn('-mx-4 -mt-5 min-h-svh px-4 pt-6', WARM))}>
+    <div className={cn('flex flex-col gap-5', page && '-mx-4 -mt-5 min-h-svh bg-muted px-4 pt-5')}>
       {title}
       {body}
 
@@ -303,16 +302,16 @@ function ItemRow({ row, done, leaving = false, onTick }: { row: { name: string; 
       )}
     >
       <div className="overflow-hidden">
-        <label className="flex min-h-16 cursor-pointer items-center gap-3 border-b px-4 py-2.5">
+        <label className="flex min-h-14 cursor-pointer items-center gap-3 border-b px-4 py-2">
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className={cn('text-base leading-snug transition-colors', done && 'text-muted-foreground line-through')}>{row.name}</span>
-            {row.qty && <span className={cn('text-sm text-muted-foreground', done && 'line-through')}>{row.qty}</span>}
+            <span className={cn('text-sm font-medium transition-colors', done && 'text-muted-foreground line-through')}>{row.name}</span>
+            {row.qty && <span className={cn('text-xs text-muted-foreground', done && 'line-through')}>{row.qty}</span>}
           </span>
           <Checkbox
             checked={done}
             onCheckedChange={onTick}
             aria-label={done ? `Put ${row.name} back on the list` : `Got ${row.name}`}
-            className="size-[22px] rounded-md border-foreground/40 [&_svg]:size-4!"
+            className="size-5 [&_svg]:size-4!"
           />
         </label>
       </div>
@@ -326,24 +325,24 @@ const whenText = (d: ShoppingDish) => `${shortDay(d.date)} ${dayNum(d.date)} · 
 function AddedDishes({ dishes, onRemove }: { dishes: ShoppingDish[]; onRemove: (id: number) => void }) {
   const [open, setOpen] = useState(true)
   return (
-    <section aria-label="Dishes on the list" className={cn('flex flex-col rounded-[24px] py-3', PANEL)}>
+    <section aria-label="Dishes on the list" className="flex flex-col rounded-xl border bg-card py-2">
       <button
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
         className="flex min-h-11 items-center gap-2.5 px-4 text-left"
       >
-        <span className={cn(SERIF, 'text-[22px]')}>Dishes</span>
-        <span className="rounded-full bg-background/70 px-2.5 py-0.5 text-sm font-semibold">{dishes.length}</span>
-        <ChevronUp className={cn('ml-auto size-5 transition-transform', !open && 'rotate-180')} />
+        <span className="text-[15px] font-medium">Dishes</span>
+        <Badge variant="secondary">{dishes.length}</Badge>
+        <ChevronUp className={cn('ml-auto size-4 text-muted-foreground transition-transform', !open && 'rotate-180')} />
       </button>
       {open && (
         <div className="flex snap-x gap-3 overflow-x-auto px-4 pt-2 pb-1">
           {dishes.map((d) => (
-            <div key={d.entryId} className="flex w-[74%] max-w-[300px] shrink-0 snap-start items-center gap-3 rounded-2xl bg-card p-2 pr-2.5">
-              <Photo src={d.photo} className="size-16 rounded-xl" />
+            <div key={d.entryId} className="flex w-[74%] max-w-[300px] shrink-0 snap-start items-center gap-3 rounded-xl border bg-background p-2 pr-2.5">
+              <Photo src={d.photo} className="size-13 rounded-[10px]" />
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="line-clamp-2 text-[15px] leading-snug">{d.name}</span>
+                <span className="line-clamp-2 text-sm leading-snug font-medium">{d.name}</span>
                 <span className="truncate text-xs text-muted-foreground">{whenText(d)}</span>
               </span>
               <Button
@@ -351,9 +350,9 @@ function AddedDishes({ dishes, onRemove }: { dishes: ShoppingDish[]; onRemove: (
                 size="icon"
                 aria-label={`Take ${d.name} off the shopping list`}
                 onClick={() => onRemove(d.entryId)}
-                className="size-9 shrink-0 rounded-full bg-muted text-black hover:bg-muted hover:text-black dark:bg-white"
+                className="size-9 shrink-0 rounded-full bg-muted text-foreground hover:bg-muted hover:text-foreground"
               >
-                <X className="size-[18px] text-black" strokeWidth={2.25} />
+                <X className="size-4 text-foreground" strokeWidth={2.5} />
               </Button>
             </div>
           ))}
