@@ -21,7 +21,6 @@ import {
   rangeText,
   today,
   useDays,
-  useExcludedMeals,
   usePlans,
   weekday,
   type WeekDay,
@@ -38,7 +37,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 
-type Excluded = ReturnType<typeof useExcludedMeals>
+type Excluded = { has: (id: number) => boolean; toggle: (id: number) => void }
 
 const APP_VERSION: string = import.meta.env.VITE_APP_VERSION || 'dev'
 
@@ -221,15 +220,15 @@ export default function App() {
   const plans: Screen[] = (plansData.data?.plans ?? []).map((p) => ({ ...p, kind: 'plan' as const }))
   const screen = chosen ?? defaultScreen(plans, now)
   const data = useDays(screen.start, daysFrom(screen.start, screen.end) + 1)
-  const excluded = useExcludedMeals()
 
   const loaded = data.data?.start === screen.start ? data.data.days : []
   // Past days stay on screen, faded, so the whole plan is visible.
   const days = loaded
   const range = usePlanRange(loaded, now)
 
-  // Shopping list: the days of the plan on screen.
-  const list = useShoppingList(screen.start, excluded.ids, screen.end)
+  // Shopping list: dishes of the plan on screen, nothing on it until chosen. The cards' cart icons add or remove a dish.
+  const list = useShoppingList(screen.start, screen.end)
+  const excluded = list.cart
 
   // The header's height, as --header-h, so things can stick right under it (the meal tabs on the phone).
   const headerRef = useRef<HTMLElement>(null)
@@ -358,7 +357,7 @@ export default function App() {
                 <h2 className="text-base font-semibold">Shopping list</h2>
                 <p className="text-sm text-muted-foreground">
                   {list.data ? `${rangeText(list.data.start, list.data.end)}. ` : ''}
-                  Untick what you have; switch a meal off with its cart icon.
+                  Choose the dishes to shop for, then untick what you have.
                 </p>
               </div>
               <Button variant="ghost" size="icon" aria-label="Close shopping list" onClick={() => setListOpen(false)}>

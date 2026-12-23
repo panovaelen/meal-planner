@@ -34,6 +34,18 @@ export const slotKey = (slot: string) => slot.toLowerCase() as MealSlot
 export type ShoppingItem = { name: string; qty: string }
 export type ShoppingGroup = { name: string; items: ShoppingItem[] }
 export type ShoppingResponse = { start: string; end: string; groups: ShoppingGroup[] }
+export type DishIngredient = { key: string; name: string; group: string; unit: string; quantity: number | null; text?: string }
+export type ShoppingDish = {
+  entryId: number
+  date: string
+  slot: string
+  name: string
+  photo?: string
+  side?: string
+  ingredients: DishIngredient[]
+  sideIngredients: DishIngredient[]
+}
+export type ShoppingDishesResponse = { start: string; end: string; dishes: ShoppingDish[] }
 
 type State<T> = { data?: T; error?: string; loading: boolean }
 
@@ -121,41 +133,50 @@ export function usePlans(from: string, to: string) {
   const v = useDataVersion()
   return useApi<{ plans: { start: string; end: string }[] }>(`/api/plans?from=${from}&to=${to}&v=${v}`)
 }
-export function useShopping(start?: string, exclude: number[] = [], end?: string) {
-  const qs = new URLSearchParams()
-  qs.set('v', String(useDataVersion()))
-  if (start) qs.set('start', start)
-  if (end) qs.set('end', end)
-  if (exclude.length) qs.set('exclude', [...exclude].sort((a, b) => a - b).join(','))
-  const q = qs.toString()
-  return useApi<ShoppingResponse>(`/api/shopping${q ? `?${q}` : ''}`)
+/** The dishes of the plan on screen, with their ingredients, to choose from for the shopping list. */
+export function useShoppingDishes(start: string, end: string) {
+  const v = useDataVersion()
+  return useApi<ShoppingDishesResponse>(`/api/shopping/dishes?start=${start}&end=${end}&v=${v}`)
 }
 
 /**
- * Meals switched off for the shopping list (e.g. already in the freezer), by Mealie plan entry id.
- * Saved in this browser only for now; later this moves into Mealie so all devices share it.
+ * The dishes on the shopping list, by Mealie plan entry id, each with the ingredients left out
+ * (keys like "m:2" for the dish's third ingredient, "s:0" for its side's first).
+ * Nothing is on the list until it is chosen (Lena, 23 Dec 2026), so a newly planned week starts empty:
+ * its meals are new plan entries. Saved in this browser only for now; later this moves into Mealie.
  */
-export function useExcludedMeals() {
-  const KEY = 'mp-excluded-meals'
-  const [ids, setIds] = useState<number[]>(() => {
+export function useShoppingPicks() {
+  const KEY = 'mp-shopping-picks'
+  const [picks, setPicks] = useState<Record<string, string[]>>(() => {
     try {
-      const raw = JSON.parse(localStorage.getItem(KEY) ?? '[]')
-      return Array.isArray(raw) ? raw.filter((n) => typeof n === 'number') : []
+      const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}')
+      return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
     } catch {
-      return []
+      return {}
     }
   })
-  const toggle = (id: number) =>
-    setIds((prev) => {
-      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+  const update = (change: (prev: Record<string, string[]>) => Record<string, string[]>) =>
+    setPicks((prev) => {
+      const next = change(prev)
       try {
         localStorage.setItem(KEY, JSON.stringify(next))
       } catch {
-        // storage blocked: keep the choice for this visit only
+        // storage blocked: keep the list for this visit only
       }
       return next
     })
-  return { ids, has: (id: number) => ids.includes(id), toggle }
+  return {
+    has: (id: number) => String(id) in picks,
+    leftOut: (id: number) => new Set(picks[String(id)] ?? []),
+    add: (items: { id: number; leftOut: string[] }[]) =>
+      update((prev) => ({ ...prev, ...Object.fromEntries(items.map((i) => [String(i.id), i.leftOut])) })),
+    remove: (id: number) =>
+      update((prev) => {
+        const next = { ...prev }
+        delete next[String(id)]
+        return next
+      }),
+  }
 }
 
 /** Today's date in the browser's own time zone, as YYYY-MM-DD. */

@@ -72,7 +72,7 @@ function banner() {
     }
     resetSample()
     try {
-      localStorage.removeItem('mp-excluded-meals')
+      localStorage.removeItem('mp-shopping-picks')
     } catch {
       // nothing to remove
     }

@@ -39,6 +39,20 @@ export type DaysResponse = { start: string; end: string; days: WeekDay[] }
 export type ShoppingItem = { name: string; qty: string }
 export type ShoppingGroup = { name: string; items: ShoppingItem[] }
 export type ShoppingResponse = { start: string; end: string; groups: ShoppingGroup[] }
+/** One ingredient of a dish. key joins the same food and unit across dishes; plain-text ingredients have no quantity. */
+export type DishIngredient = { key: string; name: string; group: string; unit: string; quantity: number | null; text?: string }
+/** A dish of the plan to shop for: the recipe on the day it is cooked, with the side planned with it that day. */
+export type ShoppingDish = {
+  entryId: number
+  date: string
+  slot: string
+  name: string
+  photo?: string
+  side?: string
+  ingredients: DishIngredient[]
+  sideIngredients: DishIngredient[]
+}
+export type ShoppingDishesResponse = { start: string; end: string; dishes: ShoppingDish[] }
 
 // ---------- Mealie access ----------
 
@@ -338,6 +352,72 @@ export async function getShopping(
   return { start: fmt(start), end: fmt(end), groups: out }
 }
 
+/** A recipe's ingredients in the shape the shopping list picker uses. */
+function dishIngredients(list: MealieIngredient[] | undefined): DishIngredient[] {
+  const out: DishIngredient[] = []
+  for (const ing of list ?? []) {
+    const food = ing.food?.name?.trim()
+    if (food) {
+      const unit = (ing.unit?.abbreviation || ing.unit?.name || '').trim()
+      out.push({
+        key: `${food.toLowerCase()}|${unit.toLowerCase()}`,
+        name: food,
+        group: ing.food?.label?.name?.trim() || 'Other',
+        unit,
+        quantity: ing.quantity || null,
+      })
+    } else {
+      // Ingredient stored as plain text in Mealie: shown as written, never merged.
+      const text = (ing.display || ing.note || ing.originalText || '').trim()
+      if (text && !ing.title) out.push({ key: `text|${text.toLowerCase()}`, name: text, group: 'Not parsed in Mealie yet', unit: '', quantity: null, text })
+    }
+  }
+  return out
+}
+
+/**
+ * The dishes of a plan to choose from for the shopping list (Lena, 23 Dec 2026): every recipe on the day it is
+ * cooked, with its ingredients. Leftover days are not dishes of their own; a side counts once, with the dish
+ * it was planned with on the cook day.
+ */
+export async function getShoppingDishes(startParam: string | null, endParam: string | null): Promise<ShoppingDishesResponse> {
+  const ok = (s: string | null) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s)
+  if (!ok(startParam) || !ok(endParam)) throw new HttpError(400, 'start and end must be YYYY-MM-DD')
+  const start = parseDate(startParam!)
+  let end = parseDate(endParam!)
+  if (end < start) end = start
+  if (end.getTime() - start.getTime() > 41 * 86400000) end = addDays(start, 41)
+  const entries = (await planEntries(start, end)).filter((e) => !isPlanMarker(e))
+
+  const mains = entries.filter((e) => e.recipe && e.entryType !== 'side')
+  const sides = entries.filter((e) => e.recipe && e.entryType === 'side')
+  const sideOf = (m: MealiePlanEntry) => sides.find((s) => s.date === m.date && sideTarget(s) === m.entryType)
+
+  const slugs = [...new Set([...mains, ...mains.map(sideOf)].map((e) => e?.recipe?.slug).filter((s): s is string => !!s))]
+  const recipes = await Promise.all(
+    slugs.map((slug) => mealie<{ recipeIngredient?: MealieIngredient[] }>(`/recipes/${encodeURIComponent(slug)}`)),
+  )
+  const bySlug = new Map(slugs.map((s, i) => [s, dishIngredients(recipes[i].recipeIngredient)]))
+
+  const dishes = mains
+    .sort((a, b) => a.date.localeCompare(b.date) || SLOT_ORDER.indexOf(a.entryType) - SLOT_ORDER.indexOf(b.entryType))
+    .map((m) => {
+      const r = m.recipe!
+      const side = sideOf(m)?.recipe
+      return {
+        entryId: m.id,
+        date: m.date,
+        slot: cap(m.entryType),
+        name: r.name.trim(),
+        photo: r.image ? `/api/image/${r.id}` : undefined,
+        side: side?.name.trim(),
+        ingredients: bySlug.get(r.slug) ?? [],
+        sideIngredients: side ? (bySlug.get(side.slug) ?? []) : [],
+      }
+    })
+  return { start: fmt(start), end: fmt(end), dishes }
+}
+
 // ---------- Recipe photos (proxied so the browser needs no Mealie access) ----------
 
 async function pipeImage(recipeId: string, res: ServerResponse) {
@@ -405,6 +485,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
     else if (u.pathname === '/api/week') sendJson(res, 200, await getWeek(u.searchParams.get('start')))
     else if (u.pathname === '/api/days')
       sendJson(res, 200, await getDays(u.searchParams.get('start'), u.searchParams.get('days')))
+    else if (u.pathname === '/api/shopping/dishes') sendJson(res, 200, await getShoppingDishes(q('start'), q('end')))
     else if (u.pathname === '/api/shopping')
       sendJson(res, 200, await getShopping(u.searchParams.get('start'), u.searchParams.get('exclude'), u.searchParams.get('end')))
     else if (u.pathname.startsWith('/api/image/')) await pipeImage(u.pathname.slice('/api/image/'.length), res)

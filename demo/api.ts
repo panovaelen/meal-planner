@@ -1,7 +1,7 @@
 // The app's /api/* routes, answered in the browser for the phone preview.
 // Same routes and the same server code as handleApi in server/mealie.ts; only Mealie itself is pretend.
 // If a route is added there, add it here too.
-import { getDays, getShopping, getWeek, HttpError } from '../server/mealie.ts'
+import { getDays, getShopping, getShoppingDishes, getWeek, HttpError } from '../server/mealie.ts'
 import {
   alternativeMeal,
   applySwap,
@@ -43,6 +43,8 @@ async function route(u: URL, method: string, body: unknown): Promise<unknown> {
       return getWeek(q('start'))
     case '/api/days':
       return getDays(q('start'), q('days'))
+    case '/api/shopping/dishes':
+      return getShoppingDishes(q('start'), q('end'))
     case '/api/shopping':
       return getShopping(q('start'), q('exclude'), q('end'))
   }

@@ -32,12 +32,14 @@ const r = await window.fetch('/api/days?start=2026-12-23&days=7'); const j = awa
 console.log('days status', r.status, j.error ?? j.days.map((d) => d.day + ':' + d.meals.map((m) => m.name).join('/')).join('  '))
 const s = await window.fetch('/api/shopping?start=2026-12-24&end=2026-12-30'); const sj = await s.json()
 console.log('shopping status', s.status, sj.error ?? sj.groups.map((g) => g.name).join(', '))
+const dd = await window.fetch('/api/shopping/dishes?start=2026-12-24&end=2026-12-30'); const dj = await dd.json()
+console.log('shopping dishes status', dd.status, dj.error ?? dj.dishes.map((d) => `${d.name}${d.side ? ' + ' + d.side : ''} (${d.ingredients.length + d.sideIngredients.length})`).join(', '))
 const photos = j.days.flatMap((d) => d.meals.map((m) => m.photo)).filter(Boolean)
 const real = photos.filter((p) => p.startsWith('file:'))
 const missingFiles = real.filter((p) => !existsSync(fileURLToPath(p)))
 console.log(`photos: ${real.length} recipe photos, ${photos.length - real.length} drawn, ${missingFiles.length} missing files`)
 console.log('real network calls:', networkCalls)
-if (!store.entries.length || r.status !== 200 || s.status !== 200 || networkCalls || missingFiles.length) {
+if (!store.entries.length || r.status !== 200 || s.status !== 200 || dd.status !== 200 || !dj.dishes.length || networkCalls || missingFiles.length) {
   console.error('Preview check failed')
   process.exit(1)
 }

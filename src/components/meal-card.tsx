@@ -66,7 +66,7 @@ export function Photo({
   )
 }
 
-/** Cart toggle: grey = ingredients go on the shopping list (default); faded and crossed out = left out. */
+/** Cart toggle: grey = the dish is on the shopping list; faded and crossed out = not on it (the default since 23 Dec 2026). */
 function ShoppingToggle({
   name,
   onList,
