@@ -366,9 +366,15 @@ export function missingEnv() {
   return ['MEALIE_URL', 'MEALIE_API_TOKEN'].filter((name) => !process.env[name])
 }
 
-/** Returns true if the request was /healthz or an /api request and has been answered. */
+/** Returns true if the request has been answered: /healthz, an /api request, or an address that cannot be parsed (400). */
 export async function handleApi(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
-  const u = new URL(req.url ?? '/', 'http://localhost')
+  let u: URL
+  try {
+    u = new URL(req.url ?? '/', 'http://localhost')
+  } catch {
+    sendJson(res, 400, { error: 'Bad request address' }) // e.g. "//"
+    return true
+  }
   // Liveness: answered without calling Mealie, so it can never hang.
   if (u.pathname === '/healthz') {
     res.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' })

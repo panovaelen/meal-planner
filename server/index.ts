@@ -34,7 +34,15 @@ const TYPES: Record<string, string> = {
 createServer(async (req, res) => {
   if (await handleApi(req, res)) return
 
-  const path = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
+  let path: string
+  try {
+    path = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
+  } catch {
+    // e.g. "/%": not valid percent-encoding
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
+    res.end('Bad request address')
+    return
+  }
   let file = normalize(join(root, path))
   if (!file.startsWith(root) || !existsSync(file) || statSync(file).isDirectory()) {
     file = join(root, 'index.html') // single-page app fallback
