@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process'
 import path from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
@@ -39,12 +40,27 @@ const demoEntry: Plugin = {
   },
 }
 
+/** Footer label of the preview: the last release it builds on, e.g. "0.2.0 preview". */
+function demoVersion() {
+  try {
+    return `${execSync('git describe --tags --abbrev=0', { encoding: 'utf8' }).trim().replace(/^v/, '')} preview`
+  } catch {
+    return 'preview'
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss(), mode === 'demo' ? demoEntry : mealieApi],
   // The preview is hosted under a sub-path, so it loads its files by relative address.
   base: mode === 'demo' ? './' : '/',
   build: mode === 'demo' ? { outDir: 'dist-demo' } : undefined,
+  // Preview only: Vite turns process.env into {} in browser code, so the server code would never see the
+  // pretend Mealie's settings that demo/main.ts puts on globalThis.process.
+  define:
+    mode === 'demo'
+      ? { 'process.env': 'globalThis.process.env', 'import.meta.env.VITE_APP_VERSION': JSON.stringify(demoVersion()) }
+      : undefined,
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
