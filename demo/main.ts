@@ -8,6 +8,7 @@
 import '../src/index.css'
 import { sampleApi } from './api.ts'
 import { isEmpty, resetSample, SAMPLE_MEALIE_URL, sampleMealie } from './mealie.ts'
+import { loadPhotos } from './photos.ts'
 
 // The server code reads its settings from process.env. Point it at the pretend Mealie (no real address, no token).
 ;(globalThis as { process?: unknown }).process = {
@@ -82,5 +83,6 @@ function banner() {
 }
 
 banner()
+await loadPhotos(realFetch)
 if (isEmpty()) await seed()
 await import('../src/main.tsx')

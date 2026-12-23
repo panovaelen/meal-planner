@@ -1,4 +1,5 @@
 import { execSync } from 'node:child_process'
+import { cpSync, existsSync } from 'node:fs'
 import path from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
@@ -37,6 +38,14 @@ const demoEntry: Plugin = {
       html
         .replace('/src/main.tsx', '/demo/main.ts')
         .replace('<title>Meal planner</title>', `<title>Meal planner preview</title>\n    <meta name="claude:search" content="${DEMO_SEARCH}" />`),
+  },
+  // Recipe photos for the preview: DEMO_PHOTOS=<folder with photos.json and the photos> npm run build:demo.
+  // Copied into dist-demo/photos only; the household's photos never go into this public repo.
+  closeBundle() {
+    const from = process.env.DEMO_PHOTOS
+    if (!from) return
+    if (!existsSync(`${from}/photos.json`)) throw new Error(`DEMO_PHOTOS: no photos.json in ${from}`)
+    cpSync(from, path.resolve(__dirname, 'dist-demo/photos'), { recursive: true })
   },
 }
 

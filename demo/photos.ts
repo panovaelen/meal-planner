@@ -1,6 +1,21 @@
-// Stand-in "photos" for the sample recipes: a warm colour field with a food picture, drawn as SVG.
-// The real app shows Mealie's photos through /api/image/<id>; the preview has no Mealie to ask.
+// Photos for the sample recipes. The real app shows Mealie's photos through /api/image/<id>; the preview has no
+// Mealie to ask, so it loads copies of the household's recipe photos from the preview's own files (photos/,
+// with photos.json mapping recipe name to file). They are added at build time from DEMO_PHOTOS and are never
+// committed: this repo is public. Without them, each dish gets a drawn stand-in picture.
 import { RECIPES } from './recipes.ts'
+
+const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase()
+let files: Record<string, string> = {}
+
+/** Reads photos/photos.json once at start. A missing file just means drawn pictures. */
+export async function loadPhotos(fetchFile: typeof fetch) {
+  try {
+    const res = await fetchFile(new URL('photos/photos.json', document.baseURI))
+    if (res.ok) files = await res.json()
+  } catch {
+    // no photos in this build
+  }
+}
 
 const PICTURES: [RegExp, string][] = [
   [/prawn/i, '🦐'],
@@ -42,6 +57,12 @@ export function photoFor(recipeId: string) {
   if (hit) return hit
   const i = RECIPES.findIndex((r) => r.id === recipeId)
   const name = RECIPES[i]?.name ?? ''
+  const file = files[norm(name)]
+  if (file) {
+    const url = new URL(`photos/${encodeURIComponent(file)}`, document.baseURI).href
+    cache.set(recipeId, url)
+    return url
+  }
   const picture = PICTURES.find(([re]) => re.test(name))?.[1] ?? '🍽️'
   const [a, b] = COLOURS[Math.max(0, i) % COLOURS.length]
   const svg =
