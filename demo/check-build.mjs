@@ -38,8 +38,11 @@ const photos = j.days.flatMap((d) => d.meals.map((m) => m.photo)).filter(Boolean
 const real = photos.filter((p) => p.startsWith('file:'))
 const missingFiles = real.filter((p) => !existsSync(fileURLToPath(p)))
 console.log(`photos: ${real.length} recipe photos, ${photos.length - real.length} drawn, ${missingFiles.length} missing files`)
+const foodMap = `${dir}/food-photos/photos.json`
+const missingFood = existsSync(foodMap) ? Object.values(JSON.parse(readFileSync(foodMap, 'utf8'))).filter((f) => !existsSync(`${dir}/food-photos/${f}`)) : []
+if (existsSync(foodMap)) console.log(`food photos: ${Object.keys(JSON.parse(readFileSync(foodMap, 'utf8'))).length} foods, ${missingFood.length} missing files`)
 console.log('real network calls:', networkCalls)
-if (!store.entries.length || r.status !== 200 || s.status !== 200 || dd.status !== 200 || !dj.dishes.length || networkCalls || missingFiles.length) {
+if (!store.entries.length || r.status !== 200 || s.status !== 200 || dd.status !== 200 || !dj.dishes.length || networkCalls || missingFiles.length || missingFood.length) {
   console.error('Preview check failed')
   process.exit(1)
 }

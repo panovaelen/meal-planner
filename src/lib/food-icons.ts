@@ -46,9 +46,18 @@ const RULES: [RegExp, string][] = [
   [/paste|sauce|tahini|mustard|oil|jar/, 'jar'],
 ]
 
+// Photos that replace the pictures above for some foods, by food name in lower case (file names relative to
+// the app). Only the phone preview sets them, from TheMealDB's ingredient photos (Lena, 23 Dec 2026).
+let photos: Record<string, string> = {}
+export function setFoodPhotos(map: Record<string, string>) {
+  photos = map
+}
+
 /** The picture for a food, as an address relative to the app (works under the preview's sub-path too). */
 export function foodIcon(name: string) {
   const n = name.toLowerCase()
+  const photo = photos[n.trim()]
+  if (photo) return `${import.meta.env.BASE_URL}${photo}`
   const file = RULES.find(([re]) => re.test(n))?.[1] ?? 'fork_and_knife_with_plate'
   return `${import.meta.env.BASE_URL}ingredients/${file}.webp`
 }

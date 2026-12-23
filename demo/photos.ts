@@ -2,6 +2,7 @@
 // Mealie to ask, so it loads copies of the household's recipe photos from the preview's own files (photos/,
 // with photos.json mapping recipe name to file). They are added at build time from DEMO_PHOTOS and are never
 // committed: this repo is public. Without them, each dish gets a drawn stand-in picture.
+import { setFoodPhotos } from '../src/lib/food-icons.ts'
 import { RECIPES } from './recipes.ts'
 
 const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase()
@@ -14,6 +15,16 @@ export async function loadPhotos(fetchFile: typeof fetch) {
     if (res.ok) files = await res.json()
   } catch {
     // no photos in this build
+  }
+  // Shopping list food photos (TheMealDB, added at build time from DEMO_FOOD_PHOTOS; never committed).
+  try {
+    const res = await fetchFile(new URL('food-photos/photos.json', document.baseURI))
+    if (res.ok) {
+      const map: Record<string, string> = await res.json()
+      setFoodPhotos(Object.fromEntries(Object.entries(map).map(([food, file]) => [food, `food-photos/${encodeURIComponent(file)}`])))
+    }
+  } catch {
+    // no food photos in this build: the shopping list keeps its 3D pictures
   }
 }
 

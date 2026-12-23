@@ -41,11 +41,17 @@ const demoEntry: Plugin = {
   },
   // Recipe photos for the preview: DEMO_PHOTOS=<folder with photos.json and the photos> npm run build:demo.
   // Copied into dist-demo/photos only; the household's photos never go into this public repo.
+  // Same for shopping list food photos: DEMO_FOOD_PHOTOS=<folder> copies into dist-demo/food-photos.
   closeBundle() {
-    const from = process.env.DEMO_PHOTOS
-    if (!from) return
-    if (!existsSync(`${from}/photos.json`)) throw new Error(`DEMO_PHOTOS: no photos.json in ${from}`)
-    cpSync(from, path.resolve(__dirname, 'dist-demo/photos'), { recursive: true })
+    for (const [name, dir] of [
+      ['DEMO_PHOTOS', 'photos'],
+      ['DEMO_FOOD_PHOTOS', 'food-photos'],
+    ]) {
+      const from = process.env[name]
+      if (!from) continue
+      if (!existsSync(`${from}/photos.json`)) throw new Error(`${name}: no photos.json in ${from}`)
+      cpSync(from, path.resolve(__dirname, `dist-demo/${dir}`), { recursive: true })
+    }
   },
 }
 
