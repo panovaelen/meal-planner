@@ -22,9 +22,29 @@ const mealieApi: Plugin = {
   },
 }
 
+// Phone preview (npm run build:demo, mode "demo"): the same app, but /api/* is answered in the browser
+// from sample recipes by demo/main.ts. No Mealie address or token is read and no Mealie call is made.
+// Only this mode swaps the entry point; a normal build (the Dockerfile's) never includes demo/.
+const DEMO_SEARCH =
+  'A meal planner for a family week, shown with sample meals. Plan a Thursday to Wednesday week, swap dishes, ' +
+  'change sides, clear a day and see the shopping list, on a phone or a laptop. Recipe cards with photos, a week map and a list view.'
+const demoEntry: Plugin = {
+  name: 'demo-entry',
+  transformIndexHtml: {
+    order: 'pre', // before Vite reads the script tag, so the entry swap counts
+    handler: (html) =>
+      html
+        .replace('/src/main.tsx', '/demo/main.ts')
+        .replace('<title>Meal planner</title>', `<title>Meal planner preview</title>\n    <meta name="claude:search" content="${DEMO_SEARCH}" />`),
+  },
+}
+
 // https://vite.dev/config/
-export default defineConfig({
-  plugins: [react(), tailwindcss(), mealieApi],
+export default defineConfig(({ mode }) => ({
+  plugins: [react(), tailwindcss(), mode === 'demo' ? demoEntry : mealieApi],
+  // The preview is hosted under a sub-path, so it loads its files by relative address.
+  base: mode === 'demo' ? './' : '/',
+  build: mode === 'demo' ? { outDir: 'dist-demo' } : undefined,
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -32,4 +52,4 @@ export default defineConfig({
   },
   // Listen on the local network too, so the app can be opened on a phone on the same Wi-Fi.
   server: { host: true, port: 5173 },
-})
+}))
