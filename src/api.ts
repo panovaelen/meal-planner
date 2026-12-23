@@ -170,10 +170,10 @@ export function useShoppingPicks() {
     leftOut: (id: number) => new Set(picks[String(id)] ?? []),
     add: (items: { id: number; leftOut: string[] }[]) =>
       update((prev) => ({ ...prev, ...Object.fromEntries(items.map((i) => [String(i.id), i.leftOut])) })),
-    remove: (id: number) =>
+    remove: (...ids: number[]) =>
       update((prev) => {
         const next = { ...prev }
-        delete next[String(id)]
+        for (const id of ids) delete next[String(id)]
         return next
       }),
   }

@@ -267,7 +267,14 @@ export default function App() {
     <MealActionsProvider isDesktop={isDesktop}>
     <div className="flex min-h-svh flex-col bg-background">
       {/* App bar. Desktop: one row (title, weeks, actions). Phone: title and actions, weeks below. */}
-      <header ref={headerRef} className="sticky top-0 z-20 border-b bg-background/95 backdrop-blur supports-backdrop-filter:bg-background/80">
+      {/* Hidden on the phone's shopping list screen, which shows only the list (Lena, 23 Dec 2026) */}
+      <header
+        ref={headerRef}
+        className={cn(
+          'sticky top-0 z-20 border-b bg-background/95 backdrop-blur supports-backdrop-filter:bg-background/80',
+          listOpen && !isDesktop && 'hidden',
+        )}
+      >
         <div className="flex flex-wrap items-center gap-x-6 gap-y-1 px-4 pt-2.5 pb-1.5 md:h-16 md:flex-nowrap md:px-6 md:py-0">
           <h1 className="text-[22px] font-bold tracking-tight md:text-2xl">Meal planner</h1>
           <div className="ml-auto flex items-center gap-2 md:order-3">
@@ -326,13 +333,7 @@ export default function App() {
 
           {/* Phone: the bottom bar switches between the plan and the shopping list */}
           {listOpen && !isDesktop ? (
-            <div className="flex flex-col gap-4">
-              <div>
-                <h2 className="text-lg font-semibold">Shopping list</h2>
-                {list.data && <p className="text-sm text-muted-foreground">{rangeText(list.data.start, list.data.end)}</p>}
-              </div>
-              <ShoppingList list={list} />
-            </div>
+            <ShoppingList list={list} page />
           ) : isDesktop ? (
             <DesktopGrid days={days} now={now} range={range} excluded={excluded} />
           ) : (
@@ -357,7 +358,7 @@ export default function App() {
                 <h2 className="text-base font-semibold">Shopping list</h2>
                 <p className="text-sm text-muted-foreground">
                   {list.data ? `${rangeText(list.data.start, list.data.end)}. ` : ''}
-                  Choose the dishes to shop for, then untick what you have.
+                  Choose the dishes to shop for, then tick what you've got.
                 </p>
               </div>
               <Button variant="ghost" size="icon" aria-label="Close shopping list" onClick={() => setListOpen(false)}>

@@ -1,9 +1,11 @@
-import { useState } from 'react'
-import { Check, ChevronDown, Copy, Plus, X } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { ArrowUpDown, Check, ChevronDown, ChevronUp, Copy, Ellipsis, Plus, Share, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Photo } from '@/components/meal-card'
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/menu'
+import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { dayNum, shortDay, useShoppingDishes, useShoppingPicks, type DishIngredient, type ShoppingDish, type ShoppingGroup } from '@/api'
 import { cn } from '@/lib/utils'
 
@@ -77,8 +79,17 @@ export function useShoppingList(start: string, end: string) {
 
 type ListState = ReturnType<typeof useShoppingList>
 
-export function ShoppingList({ list }: { list: ListState }) {
-  const [picking, setPicking] = useState<boolean | null>(null) // null: open the picker while the list is empty
+// Phone layout after Lena's reference picture (23 Dec 2026): title with share and "⋯", a panel of dish cards,
+// "N items" with a sort switch, then the list on a white sheet with rounded top corners.
+const WARM = 'bg-[#f7f5f0] dark:bg-background'
+const PANEL = 'bg-[#eeeae2] dark:bg-muted'
+const SERIF = 'font-serif tracking-tight'
+type Sort = 'aisle' | 'az'
+
+/** The shopping list. page: the phone's shopping list screen (own title, full width, + button to add dishes). */
+export function ShoppingList({ list, page = false }: { list: ListState; page?: boolean }) {
+  const [adding, setAdding] = useState(false)
+  const [sort, setSort] = useState<Sort>('aisle')
   const [copied, setCopied] = useState(false)
   const copy = async () => {
     try {
@@ -90,92 +101,264 @@ export function ShoppingList({ list }: { list: ListState }) {
     setTimeout(() => setCopied(false), 2000)
   }
 
-  if (list.loading && !list.data) return <p className="text-sm text-muted-foreground">Loading the shopping list…</p>
-  if (list.error) return <p className="text-sm text-destructive">{list.error}</p>
-  if (!list.all.length) return <p className="text-sm text-muted-foreground">No recipes planned for these days yet.</p>
-
   const notAdded = list.all.filter((d) => !list.picks.has(d.entryId))
-  const showPicker = notAdded.length > 0 && (picking ?? list.added.length === 0)
+  const empty = list.added.length === 0
+  // Ticking an item (Lena, 23 Dec 2026): it is crossed out, then slides away; tapping it again before then keeps it.
+  // Ticked items wait at the bottom under "Ticked", where unticking puts them back.
+  const [crossing, setCrossing] = useState<Set<string>>(() => new Set())
+  const [leaving, setLeaving] = useState<Set<string>>(() => new Set())
+  const timers = useRef(new Map<string, number[]>())
+  const without = (set: Set<string>, key: string) => new Set([...set].filter((k) => k !== key))
+  const tick = (key: string) => {
+    if (list.off.has(key)) return list.toggle(key) // from "Ticked": back on the list
+    const pending = timers.current.get(key)
+    if (pending) {
+      // Tapped again while it was going: keep it
+      pending.forEach(clearTimeout)
+      timers.current.delete(key)
+      setCrossing((prev) => without(prev, key))
+      setLeaving((prev) => without(prev, key))
+      return
+    }
+    setCrossing((prev) => new Set(prev).add(key))
+    timers.current.set(key, [
+      window.setTimeout(() => setLeaving((prev) => new Set(prev).add(key)), 650),
+      window.setTimeout(() => {
+        timers.current.delete(key)
+        list.toggle(key)
+        setCrossing((prev) => without(prev, key))
+        setLeaving((prev) => without(prev, key))
+      }, 1000),
+    ])
+  }
+  const [showTicked, setShowTicked] = useState(false)
 
-  return (
-    <div className="flex flex-col gap-5">
-      {list.added.length > 0 && <AddedDishes dishes={list.added} onRemove={list.picks.remove} />}
+  type Row = { key: string; name: string; qty: string }
+  const rowsOf = (g: ShoppingGroup): Row[] => g.items.map((i) => ({ key: `${g.name}|${i.name}`, name: i.name, qty: i.qty }))
+  const open = (r: Row) => !list.off.has(r.key)
+  const sections: { name: string; rows: Row[] }[] =
+    sort === 'aisle'
+      ? list.groups.map((g) => ({ name: g.name, rows: rowsOf(g).filter(open) })).filter((g) => g.rows.length)
+      : [{ name: '', rows: list.groups.flatMap(rowsOf).filter(open).sort((a, b) => a.name.localeCompare(b.name)) }]
+  const ticked = list.groups.flatMap(rowsOf).filter((r) => !open(r))
+  const left = sections.reduce((n, g) => n + g.rows.length, 0) - crossing.size
 
-      {showPicker ? (
-        <DishPicker
-          dishes={notAdded}
-          empty={list.added.length === 0}
-          onAdd={(items) => {
-            list.picks.add(items)
-            setPicking(false)
-          }}
-          onCancel={list.added.length ? () => setPicking(false) : undefined}
-        />
-      ) : (
-        notAdded.length > 0 && (
-          <Button variant="outline" className="h-10 self-start" onClick={() => setPicking(true)}>
-            <Plus />
-            Add more dishes
-          </Button>
-        )
-      )}
-
-      {!showPicker && list.groups.length > 0 && (
+  const title = page && (
+    <div className="flex items-center gap-2 pt-1">
+      <h2 className={cn(SERIF, 'flex-1 text-[30px] leading-tight')}>Shopping list</h2>
+      {!empty && (
         <>
-          {list.groups.map((group) => (
-            <section key={group.name} className="flex flex-col">
-              <h3 className="mb-1 text-sm font-semibold">{group.name}</h3>
-              {group.items.map((item) => {
-                const key = `${group.name}|${item.name}`
-                const on = !list.off.has(key)
-                return (
-                  <label key={key} className="flex min-h-10 cursor-pointer items-center gap-3">
-                    <Checkbox checked={on} onCheckedChange={() => list.toggle(key)} />
-                    <span className={cn('flex-1 text-sm', !on && 'text-muted-foreground line-through')}>{item.name}</span>
-                    <span className="text-sm whitespace-nowrap text-muted-foreground">{item.qty}</span>
-                  </label>
-                )
-              })}
-            </section>
-          ))}
-          <Button size="lg" className="h-10" onClick={copy}>
-            {copied ? <Check /> : <Copy />}
-            {copied ? `Copied ${list.lines.length} items` : `Copy ${list.lines.length} items for Keep`}
+          <Button variant="ghost" className={cn('size-11 rounded-full p-0', PANEL)} aria-label="Copy the list for Keep" onClick={copy}>
+            {copied ? <Check className="size-5" /> : <Share className="size-5" />}
           </Button>
-          <p className="text-center text-xs text-muted-foreground">Paste into a Keep checklist: each line becomes an item.</p>
+          <Menu>
+            <MenuTrigger render={<Button variant="ghost" className={cn('size-11 rounded-full p-0', PANEL)} />} aria-label="More">
+              <Ellipsis className="size-5" />
+            </MenuTrigger>
+            <MenuContent>
+              {notAdded.length > 0 && (
+                <MenuItem onClick={() => setAdding(true)}>
+                  <Plus />
+                  Add dishes
+                </MenuItem>
+              )}
+              <MenuItem onClick={copy}>
+                <Copy />
+                Copy for Keep
+              </MenuItem>
+              <MenuItem onClick={() => list.picks.remove(...list.added.map((d) => d.entryId))}>
+                <X />
+                Clear the list
+              </MenuItem>
+            </MenuContent>
+          </Menu>
         </>
       )}
+    </div>
+  )
+
+  let body
+  if (list.loading && !list.data) body = <p className="text-sm text-muted-foreground">Loading the shopping list…</p>
+  else if (list.error) body = <p className="text-sm text-destructive">{list.error}</p>
+  else if (!list.all.length) body = <p className="text-sm text-muted-foreground">No recipes planned for these days yet.</p>
+  else if (empty)
+    // Nothing on the list yet (e.g. right after planning): choose the dishes first.
+    body = (
+      <div className={cn(page && '-mx-4 rounded-t-[28px] bg-card px-4 pt-5')}>
+        <DishPicker dishes={notAdded} empty onAdd={list.picks.add} />
+      </div>
+    )
+  else
+    body = (
+      <>
+        <AddedDishes dishes={list.added} onRemove={list.picks.remove} />
+
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-[17px] text-muted-foreground">
+            {left} {left === 1 ? 'item' : 'items'}
+          </span>
+          <Button
+            variant="outline"
+            className="h-10 gap-2 rounded-full bg-transparent px-4 text-[15px] font-normal"
+            onClick={() => setSort(sort === 'aisle' ? 'az' : 'aisle')}
+            aria-label={sort === 'aisle' ? 'Sorted by aisle. Sort A to Z' : 'Sorted A to Z. Sort by aisle'}
+          >
+            <ArrowUpDown className="size-4" />
+            {sort === 'aisle' ? 'Aisle' : 'A–Z'}
+          </Button>
+        </div>
+
+        <div className={cn('flex flex-col bg-card', page ? '-mx-4 min-h-[40svh] rounded-t-[28px] pt-3 pb-4' : 'rounded-2xl border')}>
+          {sections.map((section) => (
+            <section key={section.name || 'all'} className="flex flex-col">
+              {section.name && <h3 className={cn(SERIF, 'border-b px-4 pt-4 pb-2.5 text-[19px]')}>{section.name}</h3>}
+              {section.rows.map((r) => (
+                <ItemRow key={r.key} row={r} done={crossing.has(r.key)} leaving={leaving.has(r.key)} onTick={() => tick(r.key)} />
+              ))}
+            </section>
+          ))}
+          {left <= 0 && !crossing.size && <p className="px-4 py-6 text-center text-sm text-muted-foreground">Everything is ticked.</p>}
+          {ticked.length > 0 && (
+            <section className="flex flex-col">
+              <button
+                type="button"
+                onClick={() => setShowTicked(!showTicked)}
+                aria-expanded={showTicked}
+                className="flex min-h-12 items-center gap-2 border-b px-4 pt-3 text-left text-sm text-muted-foreground"
+              >
+                Ticked · {ticked.length}
+                <ChevronDown className={cn('size-4 transition-transform', showTicked && 'rotate-180')} />
+              </button>
+              {showTicked && ticked.map((r) => <ItemRow key={r.key} row={r} done onTick={() => tick(r.key)} />)}
+            </section>
+          )}
+        </div>
+
+        {!page && (
+          <div className="flex flex-col gap-2">
+            {notAdded.length > 0 && (
+              <Button variant="outline" className="h-10" onClick={() => setAdding(true)}>
+                <Plus />
+                Add more dishes
+              </Button>
+            )}
+            <Button className="h-10" onClick={copy}>
+              {copied ? <Check /> : <Copy />}
+              {copied ? `Copied ${list.lines.length} items` : `Copy ${list.lines.length} items for Keep`}
+            </Button>
+          </div>
+        )}
+        {page && copied && (
+          <p role="status" className="fixed inset-x-0 bottom-[calc(9rem+env(safe-area-inset-bottom))] z-30 mx-auto w-fit rounded-full bg-foreground px-4 py-2 text-sm text-background">
+            Copied {list.lines.length} items for Keep
+          </p>
+        )}
+      </>
+    )
+
+  return (
+    <div className={cn('flex flex-col gap-5', page && cn('-mx-4 -mt-5 min-h-svh px-4 pt-6', WARM))}>
+      {title}
+      {body}
+
+      {/* Phone: + adds more dishes, like Plan week on the plan screen */}
+      {page && !empty && notAdded.length > 0 && (
+        <Button
+          aria-label="Add dishes"
+          title="Add dishes"
+          onClick={() => setAdding(true)}
+          className="fixed right-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-30 size-14 rounded-full p-0 shadow-lg [&_svg]:size-7!"
+        >
+          <Plus />
+        </Button>
+      )}
+
+      <Sheet open={adding} onOpenChange={setAdding}>
+        <SheetContent side="bottom" className="max-h-[88svh] gap-3 overflow-y-auto rounded-t-[20px] px-4 pt-2 pb-0">
+          <div aria-hidden="true" className="mx-auto h-1 w-9 shrink-0 rounded-full bg-border" />
+          <SheetTitle className="sr-only">Add dishes</SheetTitle>
+          <DishPicker
+            dishes={notAdded}
+            empty={false}
+            inSheet
+            onAdd={(items) => {
+              list.picks.add(items)
+              setAdding(false)
+            }}
+            onCancel={() => setAdding(false)}
+          />
+        </SheetContent>
+      </Sheet>
+    </div>
+  )
+}
+
+/** One line of the list. leaving: collapses away (after it was ticked and crossed out). */
+function ItemRow({ row, done, leaving = false, onTick }: { row: { name: string; qty: string }; done: boolean; leaving?: boolean; onTick: () => void }) {
+  return (
+    <div
+      className={cn(
+        'grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none',
+        leaving ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100',
+      )}
+    >
+      <div className="overflow-hidden">
+        <label className="flex min-h-16 cursor-pointer items-center gap-3 border-b px-4 py-2.5">
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className={cn('text-base leading-snug transition-colors', done && 'text-muted-foreground line-through')}>{row.name}</span>
+            {row.qty && <span className={cn('text-sm text-muted-foreground', done && 'line-through')}>{row.qty}</span>}
+          </span>
+          <Checkbox
+            checked={done}
+            onCheckedChange={onTick}
+            aria-label={done ? `Put ${row.name} back on the list` : `Got ${row.name}`}
+            className="size-[22px] rounded-md border-foreground/40 [&_svg]:size-4!"
+          />
+        </label>
+      </div>
     </div>
   )
 }
 
 const whenText = (d: ShoppingDish) => `${shortDay(d.date)} ${dayNum(d.date)} · ${d.slot.toLowerCase()}`
 
-/** Cards for the dishes on the list, each with a button that takes it (and its ingredients) off the list. */
+/** The dishes on the list as cards in a panel that folds away; × takes a dish (and its ingredients) off. */
 function AddedDishes({ dishes, onRemove }: { dishes: ShoppingDish[]; onRemove: (id: number) => void }) {
+  const [open, setOpen] = useState(true)
   return (
-    <section aria-label="Dishes on the list" className="flex flex-col gap-2">
-      <h3 className="text-sm font-semibold">On the list · {dishes.length} {dishes.length === 1 ? 'dish' : 'dishes'}</h3>
-      <div className="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0">
-        {dishes.map((d) => (
-          <div key={d.entryId} className="relative flex w-32 shrink-0 snap-start flex-col overflow-hidden rounded-xl border bg-card">
-            <Photo src={d.photo} wide className="h-16 w-full" />
-            <div className="flex min-h-12 flex-col justify-center px-2 py-1.5 pr-1">
-              <span className="line-clamp-2 text-[13px] leading-tight font-medium">{d.name}</span>
-              <span className="text-[11px] text-muted-foreground">{whenText(d)}</span>
+    <section aria-label="Dishes on the list" className={cn('flex flex-col rounded-[24px] py-3', PANEL)}>
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="flex min-h-11 items-center gap-2.5 px-4 text-left"
+      >
+        <span className={cn(SERIF, 'text-[22px]')}>Dishes</span>
+        <span className="rounded-full bg-background/70 px-2.5 py-0.5 text-sm font-semibold">{dishes.length}</span>
+        <ChevronUp className={cn('ml-auto size-5 transition-transform', !open && 'rotate-180')} />
+      </button>
+      {open && (
+        <div className="flex snap-x gap-3 overflow-x-auto px-4 pt-2 pb-1">
+          {dishes.map((d) => (
+            <div key={d.entryId} className="flex w-[74%] max-w-[300px] shrink-0 snap-start items-center gap-3 rounded-2xl bg-card p-2 pr-2.5">
+              <Photo src={d.photo} className="size-16 rounded-xl" />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="line-clamp-2 text-[15px] leading-snug">{d.name}</span>
+                <span className="truncate text-xs text-muted-foreground">{whenText(d)}</span>
+              </span>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Take ${d.name} off the shopping list`}
+                onClick={() => onRemove(d.entryId)}
+                className="size-9 shrink-0 rounded-full bg-muted text-black hover:bg-muted hover:text-black dark:bg-white"
+              >
+                <X className="size-[18px] text-black" strokeWidth={2.25} />
+              </Button>
             </div>
-            <Button
-              variant="secondary"
-              size="icon"
-              aria-label={`Take ${d.name} off the shopping list`}
-              onClick={() => onRemove(d.entryId)}
-              className="absolute top-1 right-1 size-8 rounded-full bg-background/90 shadow-sm"
-            >
-              <X className="size-4" />
-            </Button>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </section>
   )
 }
@@ -186,9 +369,11 @@ function DishPicker({
   empty,
   onAdd,
   onCancel,
+  inSheet = false,
 }: {
   dishes: ShoppingDish[]
   empty: boolean
+  inSheet?: boolean
   onAdd: (items: { id: number; leftOut: string[] }[]) => void
   onCancel?: () => void
 }) {
@@ -292,7 +477,12 @@ function DishPicker({
       </ul>
 
       {/* Stays in reach above the phone's bottom bar while the list scrolls */}
-      <div className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-10 -mx-1 flex gap-2 bg-background/95 px-1 py-2 backdrop-blur md:bottom-0">
+      <div
+        className={cn(
+          'sticky z-10 -mx-1 flex gap-2 bg-card/95 px-1 py-2 backdrop-blur',
+          inSheet ? 'bottom-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]' : 'bottom-[calc(4.25rem+env(safe-area-inset-bottom))] md:bottom-0',
+        )}
+      >
         <Button size="lg" className="h-11 flex-1" disabled={chosen.size === 0} onClick={add}>
           <Plus />
           {chosen.size ? `Add ${chosen.size} ${chosen.size === 1 ? 'dish' : 'dishes'} to shop` : 'Choose dishes to add'}
