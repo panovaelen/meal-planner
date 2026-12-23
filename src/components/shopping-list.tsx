@@ -8,7 +8,7 @@ import { Photo } from '@/components/meal-card'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/menu'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { dayNum, shortDay, useShoppingDishes, useShoppingPicks, type DishIngredient, type ShoppingDish, type ShoppingGroup } from '@/api'
-import { foodIcon } from '@/lib/food-icons'
+import { foodIcon, hasFoodPhotos } from '@/lib/food-icons'
 import { cn } from '@/lib/utils'
 
 // Shopping list (Lena, 23 Dec 2026): empty after planning. She picks the dishes of the plan to shop for,
@@ -304,7 +304,11 @@ function ItemRow({ row, done, leaving = false, onTick }: { row: { name: string; 
     >
       <div className="overflow-hidden">
         <label className="flex min-h-14 cursor-pointer items-center gap-3 border-b px-4 py-2">
-          <img src={foodIcon(row.name)} alt="" loading="lazy" className={cn('size-9 shrink-0 object-contain transition-opacity', done && 'opacity-50')} />
+          {foodIcon(row.name) ? (
+            <img src={foodIcon(row.name)} alt="" loading="lazy" className={cn('size-9 shrink-0 object-contain transition-opacity', done && 'opacity-50')} />
+          ) : (
+            hasFoodPhotos() && <span aria-hidden="true" className="size-9 shrink-0" />
+          )}
           <span className="flex min-w-0 flex-1 flex-col">
             <span className={cn('text-sm font-medium transition-colors', done && 'text-muted-foreground line-through')}>{row.name}</span>
             {row.qty && <span className={cn('text-xs text-muted-foreground', done && 'line-through')}>{row.qty}</span>}
